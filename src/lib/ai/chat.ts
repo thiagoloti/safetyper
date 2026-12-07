@@ -7,12 +7,13 @@ import { browser } from 'wxt/browser';
 import { DEFAULT_OLLAMA_ENDPOINT, DEFAULT_PROVIDER, PROVIDER_CONFIG } from '~/lib/content/config';
 import type { ApiProvider } from '~/lib/content/types';
 import { OllamaFlight } from './ollama-flight';
-import { runProviderChat } from './provider-chat';
+import { runProviderChat, TokenLimitError } from './provider-chat';
 import {
   activeCustomProviderFromStorage,
   CUSTOM_PROVIDER_STORAGE_KEYS,
   customChatUrl,
   customHeaders,
+  replyBudget,
   type CustomProvider,
 } from './custom-providers';
 import { isAbortError, isRequestTimeout } from './timeout';
@@ -167,13 +168,18 @@ export async function completeChat(input: {
       model: resolved.model,
       messages: input.messages,
       temperature: input.temperature,
-      maxTokens: input.maxTokens ?? 512,
+      maxTokens: replyBudget(resolved.provider, input.maxTokens ?? 512),
       json: input.json === true && resolved.provider === 'ollama',
       kind: 'check',
       signal: owned.signal,
     });
   } catch (error) {
     if (isAbortError(error) || isRequestTimeout(error)) throw error;
+    if (error instanceof TokenLimitError) {
+      throw new ChatError(`${resolved.providerName}: ${error.message}`, {
+        provider: resolved.provider,
+      });
+    }
     const status = readStatus(error);
     const detail = error instanceof Error ? error.message : '';
     const ollamaBlocked = resolved.provider === 'ollama' && status === 403;

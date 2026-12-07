@@ -8,6 +8,16 @@ export const CUSTOM_PROVIDERS_STORAGE_KEY = 'customProviders';
 export const ACTIVE_CUSTOM_PROVIDER_STORAGE_KEY = 'activeCustomProviderId';
 export const CUSTOM_CACHED_MODELS_STORAGE_KEY = 'customCachedModels';
 
+/**
+ * Custom providers often serve reasoning models, which spend part of max_tokens on hidden
+ * reasoning before the answer. Give them room so a normal passage is not cut off empty.
+ */
+export const CUSTOM_MIN_REPLY_TOKENS = 4096;
+
+export function replyBudget(provider: string, requested: number): number {
+  return provider === 'custom' ? Math.max(requested, CUSTOM_MIN_REPLY_TOKENS) : requested;
+}
+
 export const CUSTOM_PROVIDER_STORAGE_KEYS = [
   CUSTOM_PROVIDERS_STORAGE_KEY,
   ACTIVE_CUSTOM_PROVIDER_STORAGE_KEY,

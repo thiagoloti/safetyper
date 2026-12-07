@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import {
   activeCustomProviderFromStorage,
+  CUSTOM_MIN_REPLY_TOKENS,
+  replyBudget,
   customChatUrl,
   customHeaders,
   customModelsUrl,
@@ -21,7 +23,7 @@ import {
   validateCustomProvider,
   type CustomProvider,
 } from './custom-providers';
-import { runProviderChat } from './provider-chat';
+import { runProviderChat, TokenLimitError } from './provider-chat';
 
 const goEntry: CustomProvider = {
   id: 'a',
@@ -254,6 +256,43 @@ describe('custom provider chat', () => {
       expect(seenSession).toBe('safetyper-test');
       expect(seenBody.model).toBe('deepseek-v4.1-flash');
       expect(seenBody).not.toHaveProperty('response_format');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('reasoning models and the reply budget', () => {
+  it('gives custom providers room for reasoning and leaves built-ins unchanged', () => {
+    expect(replyBudget('custom', 700)).toBe(CUSTOM_MIN_REPLY_TOKENS);
+    expect(replyBudget('custom', 9000)).toBe(9000);
+    expect(replyBudget('openrouter', 700)).toBe(700);
+    expect(replyBudget('ollama', 512)).toBe(512);
+  });
+
+  it('reports an empty reply cut at the token limit instead of returning nothing', async () => {
+    const server = http.createServer((_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          choices: [
+            { message: { content: '', reasoning_content: 'thinking…' }, finish_reason: 'length' },
+          ],
+        })
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      await expect(
+        runProviderChat({
+          provider: 'custom',
+          endpoint: `http://127.0.0.1:${port}/v1/chat/completions`,
+          model: 'reasoner',
+          messages: [{ role: 'user', content: 'Helo' }],
+          maxTokens: 700,
+        })
+      ).rejects.toBeInstanceOf(TokenLimitError);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
